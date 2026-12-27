@@ -1,8 +1,8 @@
 def chunk_pages(
     pages: list[dict],
     document_id: str,
-    rfp_id: str,
-    vendor_id: str,
+    rfp_id: str | None,
+    vendor_id: str | None,
     document_version: int = 1,
     chunk_size: int = 1600,   # ~400 tokens
     chunk_overlap: int = 250, # ~60 tokens

@@ -7,8 +7,10 @@ CREATE SCHEMA IF NOT EXISTS rag;
 -- 3. Document status tracking table
 CREATE TABLE IF NOT EXISTS rag.documents (
     document_id      TEXT PRIMARY KEY,
-    rfp_id           TEXT NOT NULL,
-    vendor_id        TEXT NOT NULL,
+    rfp_id           TEXT,
+    vendor_id        TEXT,
+    product_id       TEXT,
+    document_type    TEXT NOT NULL DEFAULT 'rfp_proposal',
     document_version INT NOT NULL DEFAULT 1,
     filename         TEXT,
     status           TEXT NOT NULL DEFAULT 'PROCESSING', -- PROCESSING | READY | FAILED
@@ -21,8 +23,10 @@ CREATE TABLE IF NOT EXISTS rag.documents (
 CREATE TABLE IF NOT EXISTS rag.vendor_document_chunks (
     id               BIGSERIAL PRIMARY KEY,
     document_id      TEXT NOT NULL REFERENCES rag.documents(document_id) ON DELETE CASCADE,
-    rfp_id           TEXT NOT NULL,
-    vendor_id        TEXT NOT NULL,
+    rfp_id           TEXT,
+    vendor_id        TEXT,
+    product_id       TEXT,
+    document_type    TEXT NOT NULL DEFAULT 'rfp_proposal',
     document_version INT NOT NULL DEFAULT 1,
     page_number      INT NOT NULL,
     chunk_index      INT NOT NULL,
@@ -38,6 +42,12 @@ CREATE INDEX IF NOT EXISTS idx_chunks_rfp_vendor
 
 CREATE INDEX IF NOT EXISTS idx_chunks_doc_version
     ON rag.vendor_document_chunks (document_id, document_version);
+
+CREATE INDEX IF NOT EXISTS idx_chunks_vendor_product
+    ON rag.vendor_document_chunks (vendor_id, product_id);
+
+CREATE INDEX IF NOT EXISTS idx_chunks_vendor_type
+    ON rag.vendor_document_chunks (vendor_id, document_type);
 
 CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw
     ON rag.vendor_document_chunks

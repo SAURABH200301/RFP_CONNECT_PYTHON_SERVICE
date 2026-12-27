@@ -1,11 +1,11 @@
 from app.db.session import get_pool
 
-
 async def hybrid_search(
-    rfp_id: str,
     allowed_vendor_ids: list[str],
     query_text: str,
     query_embedding: list[float],
+    rfp_id: str | None = None,
+    product_id: str | None = None,
     top_k: int = 6,
     rrf_k: int = 60,
 ) -> list[dict]:
@@ -18,8 +18,9 @@ async def hybrid_search(
                     id,
                     ROW_NUMBER() OVER (ORDER BY embedding <=> $1::vector) AS rank
                 FROM rag.vendor_document_chunks
-                WHERE rfp_id = $2
-                  AND vendor_id = ANY($3::text[])
+                WHERE vendor_id = ANY($3::text[])
+                  AND (rfp_id IS NULL OR rfp_id = $2)
+                  AND ($7::text IS NULL OR product_id = $7)
                 ORDER BY embedding <=> $1::vector
                 LIMIT 30
             ),
@@ -30,8 +31,9 @@ async def hybrid_search(
                         ORDER BY ts_rank_cd(tsv, plainto_tsquery('english', $4)) DESC
                     ) AS rank
                 FROM rag.vendor_document_chunks
-                WHERE rfp_id = $2
-                  AND vendor_id = ANY($3::text[])
+                WHERE vendor_id = ANY($3::text[])
+                  AND (rfp_id IS NULL OR rfp_id = $2)
+                  AND ($7::text IS NULL OR product_id = $7)
                   AND tsv @@ plainto_tsquery('english', $4)
                 ORDER BY ts_rank_cd(tsv, plainto_tsquery('english', $4)) DESC
                 LIMIT 30
@@ -47,6 +49,8 @@ async def hybrid_search(
             SELECT
                 c.document_id,
                 c.vendor_id,
+                c.product_id,
+                c.document_type,
                 c.page_number,
                 c.content,
                 cb.rrf_score
@@ -61,5 +65,6 @@ async def hybrid_search(
             query_text,
             rrf_k,
             top_k,
+            product_id,
         )
     return [dict(r) for r in rows]

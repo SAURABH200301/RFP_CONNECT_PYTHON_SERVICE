@@ -9,9 +9,11 @@ logger = logging.getLogger(__name__)
 
 async def create_document_record(
     document_id: str,
-    rfp_id: str,
-    vendor_id: str,
+    vendor_id: str | None,
     filename: str,
+    rfp_id: str | None = None,
+    product_id: str | None = None,
+    document_type: str = "rfp_proposal",
     document_version: int = 1,
 ) -> None:
     pool = get_pool()
@@ -19,17 +21,23 @@ async def create_document_record(
         await conn.execute(
             """
             INSERT INTO rag.documents (
-                document_id, rfp_id, vendor_id, document_version, filename, status
+                document_id, rfp_id, vendor_id, product_id, document_type,
+                document_version, filename, status
             )
-            VALUES ($1, $2, $3, $4, $5, 'PROCESSING')
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 'PROCESSING')
             ON CONFLICT (document_id) DO UPDATE
-            SET status = 'PROCESSING',
+            SET rfp_id = EXCLUDED.rfp_id,
+                product_id = EXCLUDED.product_id,
+                document_type = EXCLUDED.document_type,
+                status = 'PROCESSING',
                 error_message = NULL,
                 updated_at = NOW()
             """,
             document_id,
             rfp_id,
             vendor_id,
+            product_id,
+            document_type,
             document_version,
             filename,
         )
@@ -55,14 +63,15 @@ async def _mark_status(
             error_message,
         )
 
-
 async def process_document(
     document_id: str,
-    rfp_id: str,
-    vendor_id: str,
+    vendor_id: str | None,
     filename: str,
     file_bytes: bytes,
     content_type: str,
+    rfp_id: str | None = None,
+    product_id: str | None = None,
+    document_type: str = "rfp_proposal",
     document_version: int = 1,
 ) -> None:
     try:
@@ -70,9 +79,10 @@ async def process_document(
         pages = extract_pages(file_bytes, content_type)
         if not pages:
             logger.warning(
-                "Document ingestion produced no readable text document_id=%s rfp_id=%s",
+                "Document ingestion produced no readable text document_id=%s rfp_id=%s product_id=%s",
                 document_id,
                 rfp_id,
+                product_id,
             )
             await _mark_status(document_id, "FAILED", "No readable text found in document.")
             return
@@ -87,9 +97,10 @@ async def process_document(
         )
         if not chunks:
             logger.warning(
-                "Document ingestion produced zero chunks document_id=%s rfp_id=%s",
+                "Document ingestion produced zero chunks document_id=%s rfp_id=%s product_id=%s",
                 document_id,
                 rfp_id,
+                product_id,
             )
             await _mark_status(document_id, "FAILED", "Document produced zero chunks.")
             return
@@ -102,8 +113,10 @@ async def process_document(
         rows = [
             (
                 c["document_id"],
-                c["rfp_id"],
+                rfp_id,
                 c["vendor_id"],
+                product_id,
+                document_type,
                 c["document_version"],
                 c["page_number"],
                 c["chunk_index"],
@@ -122,13 +135,15 @@ async def process_document(
                         document_id,
                         rfp_id,
                         vendor_id,
+                        product_id,
+                        document_type,
                         document_version,
                         page_number,
                         chunk_index,
                         content,
                         embedding
                     )
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                     """,
                     rows,
                 )
@@ -144,11 +159,13 @@ async def process_document(
                 )
 
         logger.info(
-            "Indexed %s (%d chunks) for rfp=%s vendor=%s",
+            "Indexed %s (%d chunks) for rfp=%s vendor=%s product=%s type=%s",
             document_id,
             len(rows),
             rfp_id,
             vendor_id,
+            product_id,
+            document_type,
         )
 
     except Exception as exc:
